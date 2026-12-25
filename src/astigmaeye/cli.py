@@ -7,6 +7,8 @@ import numpy as np
 from PIL import Image, ImageCms, ImageOps
 
 from .estimate import estimate_depth, load_network, scale_to_known
+from .flaws import typical_eye
+from .glare import add_glare
 from .image import (
     field_of_view,
     linear_to_srgb,
@@ -15,6 +17,7 @@ from .image import (
     simulate,
     srgb_to_linear,
 )
+from .lights import brighten_lights, light_share, merge_darker
 from .optics import Prescription, accommodation, focus_error
 
 
@@ -95,6 +98,37 @@ def _parser():
         "by 60 (default: 8)",
     )
     add(
+        "--lights",
+        type=float,
+        metavar="TIMES",
+        help="treat the clipped parts of the photo as lights this many times brighter; "
+        "street lamps and headlights at night are hundreds to thousands",
+    )
+    add(
+        "--darker-photo",
+        nargs=2,
+        metavar=("FILE", "STOPS"),
+        help="recover the lights from a second photo from a tripod, taken this many stops darker",
+    )
+    add(
+        "--flaws",
+        type=int,
+        metavar="NUMBER",
+        help="add the small flaws of a made-up typical eye, which give lights their rays; "
+        "each number is a different eye",
+    )
+    add(
+        "--age",
+        type=float,
+        help="add the glow around lights from scatter inside an eye of this age",
+    )
+    add(
+        "--eye-colour",
+        type=float,
+        default=0.5,
+        help="for the glow: 0 very dark, 0.5 brown, 1 blue-green (default: 0.5)",
+    )
+    add(
         "--chromatic",
         action="store_true",
         help="add the eye's colour fringes; leave off for pictures people will look at, "
@@ -118,6 +152,19 @@ def main(argv=None):
         parser.error("--vertex and --max-accommodation cannot be negative")
 
     pixel = pixel_angle(image.width, fov)
+    if args.lights is not None and args.lights < 1:
+        parser.error("--lights must be at least 1")
+    if args.lights and args.darker_photo:
+        parser.error("use either --lights or --darker-photo")
+    if args.darker_photo:
+        try:
+            stops = float(args.darker_photo[1])
+        except ValueError:
+            parser.error("--darker-photo needs a file and a number of stops")
+    if args.flaws is not None and args.flaws < 0:
+        parser.error("--flaws must be zero or more")
+    if args.age is not None and not 0 <= args.age <= 110:
+        parser.error("--age must be between 0 and 110")
     if (args.known_distance or args.save_depth) and not args.depth:
         parser.error("--known-distance and --save-depth need --depth")
 
@@ -148,9 +195,30 @@ def main(argv=None):
     errors = np.linalg.eigvalsh(focus_error(rx, focus, effort)).round(2) + 0.0
 
     linear = srgb_to_linear(np.asarray(image, np.float32) / 255).astype(np.float32)
+    if args.lights or args.darker_photo:
+        print(f"lights cover {light_share(linear):.2%} of the photo")
+    if args.darker_photo:
+        darker = np.asarray(_load(args.darker_photo[0])[0], np.float32) / 255
+        if darker.shape != linear.shape:
+            parser.error("the darker photo must have the same size as the first one")
+        linear = merge_darker(linear, srgb_to_linear(darker), stops)
+    elif args.lights:
+        linear = brighten_lights(linear, args.lights)
+    linear = linear.astype(np.float32)
+
     result = simulate(
-        linear, rx, args.pupil, distance, pixel, focus, args.max_accommodation, args.chromatic
+        linear,
+        rx,
+        args.pupil,
+        distance,
+        pixel,
+        focus,
+        args.max_accommodation,
+        args.chromatic,
+        flaws=None if args.flaws is None else typical_eye(args.flaws),
     )
+    if args.age is not None:
+        result = add_glare(result, pixel, args.age, args.eye_colour)
     Image.fromarray(np.uint8(linear_to_srgb(result) * 255 + 0.5)).save(args.output)
 
     arcmin = np.abs(errors) * args.pupil * 1e-3 / np.radians(1 / 60)

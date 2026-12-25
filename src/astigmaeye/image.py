@@ -9,6 +9,8 @@ from .psf import blur_kernel
 
 # Dominant wavelengths of the sRGB primaries, in nm.
 WAVELENGTHS = (611, 549, 464)
+# Each colour is a band of light, sampled at these offsets with these weights.
+BAND = ((-24, 1 / 9), (-12, 2 / 9), (0, 3 / 9), (12, 2 / 9), (24, 1 / 9))
 
 EXIF_IFD = 0x8769
 FOCAL_LENGTH_35MM = 0xA405
@@ -80,6 +82,7 @@ def simulate(
     max_accommodation=8.0,
     chromatic=False,
     stiles_crawford=True,
+    flaws=None,
 ):
     """Blur a linear-light RGB image as the eye would.
 
@@ -87,6 +90,7 @@ def simulate(
     distance: metres to the scene, as one number or as one per pixel.
     pixel: angle that one pixel covers, in radians.
     focus: distance the eye looks at. It can be left out when distance is one number.
+    flaws: what glasses do not correct, such as flaws.typical_eye(1).
     """
     if focus is None:
         if np.ndim(distance):
@@ -96,13 +100,30 @@ def simulate(
         raise ValueError("distances must be greater than zero")
     effort = accommodation(rx, focus, max_accommodation)
 
-    def blur(picture, metres):
+    brightest = float(image.max())
+
+    def kernels(metres):
         error = focus_error(rx, metres, effort)
-        for channel, wavelength in enumerate(WAVELENGTHS):
-            shift = chromatic_shift(wavelength) if chromatic else 0.0
-            kernel = blur_kernel(
-                error + shift * np.eye(2), pupil_mm, wavelength, pixel, stiles_crawford
-            )
+        for middle in WAVELENGTHS:
+            band = []
+            for offset, weight in BAND:
+                wavelength = middle + offset
+                shift = chromatic_shift(wavelength) if chromatic else 0.0
+                kernel = blur_kernel(
+                    error + shift * np.eye(2),
+                    pupil_mm,
+                    wavelength,
+                    pixel,
+                    stiles_crawford,
+                    flaws,
+                    brightest,
+                )
+                band.append(weight * kernel)
+            size = max(len(kernel) for kernel in band)
+            yield sum(np.pad(kernel, (size - len(kernel)) // 2) for kernel in band)
+
+    def blur(picture, metres):
+        for channel, kernel in enumerate(kernels(metres)):
             yield channel, kernel, _convolve(picture[..., channel], kernel)
 
     groups, metres = _slices(np.broadcast_to(distance, image.shape[:2]), pupil_mm, pixel)
