@@ -1,6 +1,7 @@
 """Applying an eye's blur to an image."""
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 from scipy.signal import oaconvolve
 
 from .optics import accommodation, chromatic_shift, focus_error
@@ -41,18 +42,90 @@ def pixel_angle(width, fov):
     return 2 * np.tan(np.radians(fov) / 2) / width
 
 
-def simulate(image, rx, pupil_mm, distance, pixel, max_accommodation=8.0, chromatic=False):
-    """Blur a linear-light RGB image as the eye would, with everything at one distance.
+def ray_length(depth, pixel):
+    """Distance along the line of sight, from depth measured straight ahead."""
+    rows, columns = depth.shape
+    y = (np.arange(rows) - (rows - 1) / 2) * pixel
+    x = (np.arange(columns) - (columns - 1) / 2) * pixel
+    return depth * np.sqrt(1 + x**2 + y[:, None] ** 2)
+
+
+def _slices(distance, pupil_mm, pixel):
+    """Group pixels by distance, finely enough that blur within a group varies by a pixel.
+
+    Returns each pixel's group, numbered from far to near, and each group's distance.
+    """
+    vergence = 1 / distance
+    step = pixel / (pupil_mm * 1e-3)
+    number = np.floor((vergence - vergence.min()) / step).astype(int)
+    _, groups = np.unique(number, return_inverse=True)
+    groups = groups.reshape(distance.shape)
+    means = np.bincount(groups.ravel(), vergence.ravel()) / np.bincount(groups.ravel())
+    with np.errstate(divide="ignore"):
+        return groups, 1 / means
+
+
+def _convolve(channel, kernel):
+    padded = np.pad(channel, len(kernel) // 2, mode="symmetric")
+    return oaconvolve(padded, kernel.astype(channel.dtype), mode="valid")
+
+
+def simulate(
+    image,
+    rx,
+    pupil_mm,
+    distance,
+    pixel,
+    focus=None,
+    max_accommodation=8.0,
+    chromatic=False,
+    stiles_crawford=True,
+):
+    """Blur a linear-light RGB image as the eye would.
 
     rx: the prescription at the cornea.
+    distance: metres to the scene, as one number or as one per pixel.
     pixel: angle that one pixel covers, in radians.
+    focus: distance the eye looks at. It can be left out when distance is one number.
     """
-    effort = accommodation(rx, distance, max_accommodation)
-    error = focus_error(rx, distance, effort)
-    channels = []
-    for channel, wavelength in zip(np.moveaxis(image, 2, 0), WAVELENGTHS, strict=True):
-        shift = chromatic_shift(wavelength) if chromatic else 0.0
-        kernel = blur_kernel(error + shift * np.eye(2), pupil_mm, wavelength, pixel)
-        padded = np.pad(channel, len(kernel) // 2, mode="symmetric")
-        channels.append(oaconvolve(padded, kernel.astype(channel.dtype), mode="valid"))
-    return np.stack(channels, axis=2)
+    if focus is None:
+        if np.ndim(distance):
+            raise ValueError("focus is needed when distances vary")
+        focus = distance
+    if not np.all(np.asarray(distance) > 0):
+        raise ValueError("distances must be greater than zero")
+    effort = accommodation(rx, focus, max_accommodation)
+
+    def blur(picture, metres):
+        error = focus_error(rx, metres, effort)
+        for channel, wavelength in enumerate(WAVELENGTHS):
+            shift = chromatic_shift(wavelength) if chromatic else 0.0
+            kernel = blur_kernel(
+                error + shift * np.eye(2), pupil_mm, wavelength, pixel, stiles_crawford
+            )
+            yield channel, kernel, _convolve(picture[..., channel], kernel)
+
+    groups, metres = _slices(np.broadcast_to(distance, image.shape[:2]), pupil_mm, pixel)
+    result = np.zeros_like(image)
+    # Paint from far to near. Each layer is the scene with everything nearer taken away.
+    # The holes that leaves are filled from the closest pixel, since a photo does not show
+    # what is behind an object. The layer covers its own pixels and those holes, so a
+    # sloping surface stays solid where it passes from one layer to the next.
+    for group, layer_distance in enumerate(metres):
+        nearer = groups > group
+        covered = groups >= group
+        picture = image
+        if nearer.any():
+            rows, columns = distance_transform_edt(
+                nearer, return_distances=False, return_indices=True
+            )
+            picture = image[rows, columns]
+        if group == 0:
+            for channel, _, blurred in blur(picture, layer_distance):
+                result[..., channel] = blurred
+            continue
+        mask = covered.astype(image.dtype)
+        for channel, kernel, blurred in blur(picture * mask[..., None], layer_distance):
+            result[..., channel] *= 1 - _convolve(mask, kernel)
+            result[..., channel] += blurred
+    return result
