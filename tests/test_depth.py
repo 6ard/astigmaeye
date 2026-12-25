@@ -121,3 +121,28 @@ def test_cli_reads_a_depth_map(tmp_path, capsys):
     out = np.asarray(Image.open(target))[40, :, 1].astype(int)
     assert np.ptp(out[20:40]) > 2 * np.ptp(out[80:100])
     assert "0.40 m" in capsys.readouterr().out
+
+
+def test_cli_scales_the_depth_map_to_a_known_distance(tmp_path, capsys):
+    source, depth = tmp_path / "in.png", tmp_path / "depth.npy"
+    Image.new("RGB", (30, 20)).save(source)
+    np.save(depth, np.full((20, 30), 2.0))
+    main(
+        [
+            str(source),
+            str(tmp_path / "out.png"),
+            "--sphere",
+            "0",
+            "--pupil",
+            "4",
+            "--fov",
+            "2",
+            "--depth",
+            str(depth),
+            "--known-distance",
+            "15",
+            "10",
+            "0.5",
+        ]
+    )
+    assert "0.50 m" in capsys.readouterr().out

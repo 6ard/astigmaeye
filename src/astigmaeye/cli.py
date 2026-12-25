@@ -6,6 +6,7 @@ import io
 import numpy as np
 from PIL import Image, ImageCms, ImageOps
 
+from .estimate import estimate_depth, load_network, scale_to_known
 from .image import (
     field_of_view,
     linear_to_srgb,
@@ -27,12 +28,12 @@ def _load(path):
     return image.convert("RGB"), fov
 
 
-def _load_depth(path, size, pixel):
+def _load_depth(path, size):
     depth = np.load(path)
     if depth.ndim != 2 or not np.all(depth > 0):
         raise ValueError("the depth map must be a 2D array of positive distances")
     resized = Image.fromarray(depth.astype(np.float32)).resize(size, Image.Resampling.NEAREST)
-    return ray_length(np.asarray(resized, float), pixel)
+    return np.asarray(resized, float)
 
 
 def _parser():
@@ -59,8 +60,17 @@ def _parser():
     )
     add(
         "--depth",
-        help="depth map to use instead of --distance: a .npy array of metres straight ahead",
+        help="use a distance for each pixel instead of --distance: 'estimate' to have an AI "
+        "model work them out, or a .npy array of metres straight ahead",
     )
+    add(
+        "--known-distance",
+        nargs=3,
+        type=float,
+        metavar=("COLUMN", "ROW", "METRES"),
+        help="a pixel of the photo and its measured distance, to correct the scale of --depth",
+    )
+    add("--save-depth", help="write the distances that were used to this .npy file")
     add(
         "--focus",
         type=float,
@@ -108,11 +118,27 @@ def main(argv=None):
         parser.error("--vertex and --max-accommodation cannot be negative")
 
     pixel = pixel_angle(image.width, fov)
+    if (args.known_distance or args.save_depth) and not args.depth:
+        parser.error("--known-distance and --save-depth need --depth")
+
     try:
         rx = Prescription(args.sphere, args.cylinder, args.axis).at_cornea(args.vertex / 1000)
         distance = args.distance
         if args.depth:
-            distance = _load_depth(args.depth, image.size, pixel)
+            if args.depth == "estimate":
+                try:
+                    network = load_network()
+                except ImportError:
+                    parser.error("--depth estimate needs: pip install 'astigmaeye[depth]'")
+                distance = estimate_depth(image, pixel, network)
+            else:
+                distance = _load_depth(args.depth, image.size)
+            distance = ray_length(distance, pixel)
+            if args.known_distance:
+                column, row, metres = args.known_distance
+                distance = scale_to_known(distance, int(column), int(row), metres)
+            if args.save_depth:
+                np.save(args.save_depth, distance / ray_length(np.ones_like(distance), pixel))
         focus = args.focus
         if focus is None:
             focus = distance[image.height // 2, image.width // 2] if args.depth else distance
