@@ -65,8 +65,15 @@ def _slices(distance, pupil_mm, pixel):
         return groups, 1 / means
 
 
-def _convolve(channel, kernel):
-    padded = np.pad(channel, len(kernel) // 2, mode="symmetric")
+def convolve(channel, kernel):
+    """Apply an odd-sized kernel to one colour.
+
+    The scene outside the photo is taken to mirror the inside, except for lights brighter
+    than white, which would otherwise shine in from places where there are none.
+    """
+    half = len(kernel) // 2
+    padded = np.pad(np.minimum(channel, 1), half, mode="symmetric")
+    padded[half : half + channel.shape[0], half : half + channel.shape[1]] = channel
     return oaconvolve(padded, kernel.astype(channel.dtype), mode="valid")
 
 
@@ -122,7 +129,7 @@ def simulate(
 
     def blur(picture, metres):
         for channel, kernel in enumerate(kernels(metres)):
-            yield channel, kernel, _convolve(picture[..., channel], kernel)
+            yield channel, kernel, convolve(picture[..., channel], kernel)
 
     groups, metres = _slices(np.broadcast_to(distance, image.shape[:2]), pupil_mm, pixel)
     result = np.zeros_like(image)
@@ -145,6 +152,6 @@ def simulate(
             continue
         mask = covered.astype(image.dtype)
         for channel, kernel, blurred in blur(picture * mask[..., None], layer_distance):
-            result[..., channel] *= 1 - _convolve(mask, kernel)
+            result[..., channel] *= 1 - convolve(mask, kernel)
             result[..., channel] += blurred
     return result

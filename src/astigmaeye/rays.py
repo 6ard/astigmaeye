@@ -2,7 +2,8 @@
 
 import numpy as np
 from PIL import Image
-from scipy.signal import fftconvolve
+
+from .image import convolve
 
 RAY_LIGHT = 0.1  # share of a lamp's light that goes into drawn rays, unless told otherwise
 
@@ -56,11 +57,9 @@ def add_drawn_rays(blurred, source, drawing, width_degrees, share, pixel):
     """
     if not 0 < share < 1:
         raise ValueError("the share of light in drawn rays must be between 0 and 1")
-    kernel = ray_kernel(drawing, width_degrees, pixel).astype(source.dtype)
-    half = len(kernel) // 2
+    kernel = ray_kernel(drawing, width_degrees, pixel)
     result = np.empty_like(blurred)
     for channel in range(source.shape[2]):
-        padded = np.pad(source[..., channel], half, mode="symmetric")
-        rays = fftconvolve(padded, kernel, mode="valid")
+        rays = convolve(source[..., channel], kernel)
         result[..., channel] = (1 - share) * blurred[..., channel] + share * rays
     return result

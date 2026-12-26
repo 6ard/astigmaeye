@@ -137,3 +137,13 @@ def test_a_vivid_surface_is_not_a_light():
     out = brighten_lights(photo, 100)
     np.testing.assert_array_equal(out[0, 0], photo[0, 0])
     np.testing.assert_allclose(out[0, 1], 100 * photo[0, 1])
+
+
+def test_a_lamp_near_the_edge_is_not_mirrored_from_outside():
+    image = np.zeros((61, 61, 3))
+    image[30, 5] = 1000
+    out = simulate(image, Prescription(-3), 6.0, np.inf, ARCMIN)[..., 1]
+    wide = np.zeros((61, 161, 3))
+    wide[30, 55] = 1000
+    truth = simulate(wide, Prescription(-3), 6.0, np.inf, ARCMIN)[:, 50:111, 1]
+    np.testing.assert_allclose(out, truth, atol=0.01)
