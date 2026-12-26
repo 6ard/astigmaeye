@@ -3,8 +3,6 @@
 import numpy as np
 from scipy.signal import fftconvolve
 
-from .optics import WAVELENGTHS
-
 
 def scatter_psf(angle, age, pigment):
     """Scattered light per steradian at an angle in degrees from a source.
@@ -24,32 +22,22 @@ def total_psf(angle, age, pigment):
     return (1 - 0.08 * (age / 70) ** 4) * core + scatter_psf(angle, age, pigment)
 
 
-def add_glare(image, pixel, age, pigment, source=None, needles=None):
+def add_glare(image, pixel, age, pigment, source=None):
     """Spread scattered light over a linear-light image.
 
-    source: the scene before the eye blurred it, if that is not the image itself. Needles
-    do not get wider when the eye is out of focus, so the glow is made from this.
-    needles: a pattern from needles.py that breaks up the smooth glow.
+    source: the scene before the eye blurred it, if that is not the image itself.
 
     Light from outside the photo is unknown. Each pixel is taken to receive as much from
     there as it loses to there.
     """
     source = image if source is None else source
     rows, columns = image.shape[:2]
-    half = max(rows, columns) - 1
-    y, x = np.ogrid[-half : half + 1, -half : half + 1]
+    y, x = np.ogrid[1 - rows : rows, 1 - columns : columns]
     angle = np.degrees(np.arctan(np.hypot(x, y) * pixel))
-    glow = scatter_psf(angle, age, pigment) * pixel**2
-    # Only the part of the kernel that can reach from one side of the photo to the other.
-    part = np.s_[half - rows + 1 : half + rows, half - columns + 1 : half + columns]
+    kernel = (scatter_psf(angle, age, pigment) * pixel**2).astype(image.dtype)
+    lost = fftconvolve(np.ones((rows, columns), image.dtype), kernel, mode="same")
     result = np.empty_like(image)
-    for channel, wavelength in enumerate(WAVELENGTHS):
-        kernel = glow[part]
-        if needles is not None:
-            kernel = (glow * needles(pixel, wavelength, half))[part]
-        kernel = kernel.astype(image.dtype)
-        if channel == 0 or needles is not None:
-            lost = fftconvolve(np.ones((rows, columns), image.dtype), kernel, mode="same")
+    for channel in range(image.shape[2]):
         received = fftconvolve(source[..., channel], kernel, mode="same")
         result[..., channel] = image[..., channel] * (1 - lost) + received
     return result.clip(0)

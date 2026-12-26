@@ -16,7 +16,7 @@ dev = ["pytest>=8", "ruff"]
 
 [project.scripts]
 astigmaeye = "astigmaeye.cli:main"
-astigmaeye-gallery = "astigmaeye.gallery:main"
+astigmaeye-rays = "astigmaeye.gallery:main"
 
 [tool.ruff]
 line-length = 100

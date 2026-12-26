@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 
-from astigmaeye.cli import main
+from astigmaeye.cli import load_photo, main
 from astigmaeye.image import field_of_view, linear_to_srgb, simulate, srgb_to_linear
 from astigmaeye.optics import Prescription
 
@@ -81,3 +81,14 @@ def test_clock_dial_follows_the_opticians_rule_of_30():
         out = simulate(line, Prescription(0, -2, 30), 4.0, np.inf, ARCMIN)
         peaks[hour] = out[60, 60, 1]
     assert max(peaks, key=peaks.get) == 1
+
+
+def test_field_of_view_survives_a_colour_profile(tmp_path):
+    path = tmp_path / "phone.jpg"
+    image = Image.new("RGB", (300, 200), "gray")
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0xA405] = 50
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    image.save(path, exif=exif, icc_profile=profile)
+    expected = np.degrees(2 * np.arctan(36 / 100))
+    assert field_of_view(load_photo(path)) == pytest.approx(expected, abs=0.01)

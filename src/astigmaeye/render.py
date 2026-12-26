@@ -14,7 +14,6 @@ from .flaws import read_scan, typical_eye
 from .glare import add_glare
 from .image import field_of_view, linear_to_srgb, pixel_angle, ray_length, simulate, srgb_to_linear
 from .lights import brighten_lights, light_share, merge_darker
-from .needles import drawn_needles, typical_needles
 from .optics import Prescription, accommodation, focus_error
 from .rays import RAY_LIGHT, add_drawn_rays, read_drawing
 
@@ -34,13 +33,9 @@ class Eye:
     drawn_rays: str | None = None  # a drawing, with its width in degrees
     drawn_rays_width: float | None = None
     ray_light: float = RAY_LIGHT  # share of a lamp's light in drawn rays
-    # The glow around lights, which needs an age, and the needles in it.
+    # The glow around lights, from the light that an eye of this age scatters.
     age: float | None = None
     eye_colour: float = 0.5
-    needles: int | None = None  # a numbered typical pattern
-    needle_strength: float = 1.0  # above 1 makes typical needles stand out more
-    drawn_needles: str | None = None  # a drawing, with its width in degrees
-    drawn_needles_width: float | None = None
     chromatic: bool = False
 
 
@@ -80,18 +75,10 @@ def _check(eye, scene):
     _check_range(eye.age, 0, 110, "the age")
     _check_range(eye.eye_colour, 0, 1.2, "the eye colour")
     _check_range(eye.rays, 0, 2**31, "the number of typical rays")
-    _check_range(eye.needles, 0, 2**31, "the number of typical needles")
-    _check_range(eye.needle_strength, 0, 20, "the strength of the needles")
     if sum(option is not None for option in (eye.rays, eye.scan, eye.drawn_rays)) > 1:
         raise ValueError("choose one of typical rays, a scan and drawn rays")
-    if eye.needles is not None and eye.drawn_needles is not None:
-        raise ValueError("choose either typical or drawn needles")
     if eye.drawn_rays is not None and eye.drawn_rays_width is None:
         raise ValueError("drawn rays need the width of the drawing in degrees")
-    if eye.drawn_needles is not None and eye.drawn_needles_width is None:
-        raise ValueError("drawn needles need the width of the drawing in degrees")
-    if (eye.needles is not None or eye.drawn_needles is not None) and eye.age is None:
-        raise ValueError("needles are part of the glow, so they need an age")
     if scene.lights is not None and not scene.lights >= 1:
         raise ValueError("lights must be at least 1 time as bright as white")
     if scene.lights is not None and scene.darker_photo is not None:
@@ -115,15 +102,6 @@ def eye_flaws(eye):
     return flaws
 
 
-def eye_needles(eye):
-    """The needle pattern an eye was given, or None."""
-    if eye.drawn_needles is not None:
-        return drawn_needles(read_drawing(eye.drawn_needles), eye.drawn_needles_width)
-    if eye.needles is not None:
-        return typical_needles(eye.needles, eye.pupil, eye.needle_strength)
-    return None
-
-
 def see(linear, eye, pixel, distance=np.inf, focus=None):
     """Apply everything the eye does to a linear-light image."""
     rx = Prescription(eye.sphere, eye.cylinder, eye.axis).at_cornea(eye.vertex / 1000)
@@ -139,10 +117,10 @@ def see(linear, eye, pixel, distance=np.inf, focus=None):
         flaws=eye_flaws(eye),
     )
     if eye.drawn_rays is not None:
-        drawing = read_drawing(eye.drawn_rays)
-        result = add_drawn_rays(result, linear, drawing, eye.drawn_rays_width, eye.ray_light, pixel)
+        rays = read_drawing(eye.drawn_rays, eye.drawn_rays_width)
+        result = add_drawn_rays(result, linear, rays, eye.ray_light, pixel)
     if eye.age is not None:
-        result = add_glare(result, pixel, eye.age, eye.eye_colour, linear, eye_needles(eye))
+        result = add_glare(result, pixel, eye.age, eye.eye_colour, linear)
     return result
 
 

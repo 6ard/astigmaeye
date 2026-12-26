@@ -16,10 +16,9 @@ def load_photo(path):
     profile = image.info.get("icc_profile")
     if profile and image.mode == "RGB":
         source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
-        exif = image.getexif()
+        exif = image.getexif().tobytes()
         image = ImageCms.profileToProfile(image, source, ImageCms.createProfile("sRGB"))
-        image.getexif().update(exif)
-        image.getexif().get_ifd(0x8769).update(exif.get_ifd(0x8769))
+        image.info["exif"] = exif
     return image
 
 
@@ -99,7 +98,7 @@ def _parser():
         type=int,
         metavar="NUMBER",
         help="add the rays that a made-up typical eye sees around lights; each number is a "
-        "different eye, and astigmaeye-gallery draws a sheet to choose from",
+        "different eye, and astigmaeye-rays draws a sheet to choose from",
     )
     add(
         "--scan",
@@ -112,32 +111,13 @@ def _parser():
         "--draw-rays",
         nargs=2,
         metavar=("FILE", "DEGREES"),
-        help="add rays from a drawing with the light at its centre, and the width it covers",
+        help="add rays from a drawing with the light at its centre or at a red dot, and the width that the picture covers; astigmaeye-rays shows a preview",
     )
     add(
         "--ray-light",
         type=float,
         default=RAY_LIGHT,
         help="share of a light that goes into drawn rays (default: %(default)s)",
-    )
-    add(
-        "--needles",
-        type=int,
-        metavar="NUMBER",
-        help="break the glow of --age up into fine needles; each number is a different pattern",
-    )
-    add(
-        "--needle-strength",
-        type=float,
-        default=1.0,
-        help="contrast of --needles; 1 is realistic, but needles are finer than most photos "
-        "can show, so 3 to 5 may look closer to life (default: 1)",
-    )
-    add(
-        "--draw-needles",
-        nargs=2,
-        metavar=("FILE", "DEGREES"),
-        help="shape the glow of --age after a drawing, as for --draw-rays",
     )
     add(
         "--age",
@@ -174,7 +154,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     scan, scan_pupil = _with_number(parser, args.scan, "--scan")
     drawn_rays, drawn_rays_width = _with_number(parser, args.draw_rays, "--draw-rays")
-    drawn_needles, drawn_needles_width = _with_number(parser, args.draw_needles, "--draw-needles")
     darker_photo, darker_stops = _with_number(parser, args.darker_photo, "--darker-photo")
     if args.save_depth and not args.depth:
         parser.error("--save-depth needs --depth")
@@ -194,10 +173,6 @@ def main(argv=None):
         ray_light=args.ray_light,
         age=args.age,
         eye_colour=args.eye_colour,
-        needles=args.needles,
-        needle_strength=args.needle_strength,
-        drawn_needles=drawn_needles,
-        drawn_needles_width=drawn_needles_width,
         chromatic=args.chromatic,
     )
     try:
