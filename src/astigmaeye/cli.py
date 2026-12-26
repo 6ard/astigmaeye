@@ -101,7 +101,7 @@ def _parser():
         "--lights",
         type=float,
         metavar="TIMES",
-        help="treat the clipped parts of the photo as lights this many times brighter; "
+        help="treat the nearly white parts of the photo as lights this many times brighter; "
         "street lamps and headlights at night are hundreds to thousands",
     )
     add(

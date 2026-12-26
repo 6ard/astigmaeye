@@ -7,6 +7,9 @@ import numpy as np
 
 # Linear values between which a pixel goes from ordinary to clipped.
 CLIP_START, CLIP_END = 0.85, 0.97
+# The same for overall brightness, between which a pixel goes from a surface to a light.
+LIGHT_START, LIGHT_END = 0.8, 0.89
+LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # of the sRGB primaries
 
 
 def _clipped(image):
@@ -14,14 +17,24 @@ def _clipped(image):
     return np.clip(level, 0, 1)
 
 
+def _light(image):
+    """How surely each pixel is a light, from 0 to 1.
+
+    This goes by overall brightness. A single clipped colour is often a vivid surface near
+    a lamp, while the lamp itself is close to white even when its light is coloured.
+    """
+    brightness = (image @ LUMINANCE)[..., None].astype(image.dtype)
+    return np.clip((brightness - LIGHT_START) / (LIGHT_END - LIGHT_START), 0, 1)
+
+
 def light_share(image):
-    """Share of the pixels that are clipped."""
-    return float(np.mean(_clipped(image) >= 1))
+    """Share of the pixels that count as lights."""
+    return float(np.mean(_light(image) >= 1))
 
 
 def brighten_lights(image, times):
-    """Make clipped pixels a number of times brighter."""
-    return image * times ** _clipped(image)
+    """Make the lights in a photo a number of times brighter."""
+    return image * times ** _light(image)
 
 
 def merge_darker(image, darker, stops):

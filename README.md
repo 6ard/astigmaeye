@@ -41,7 +41,7 @@ If the download hangs, set the environment variable `HF_HUB_DISABLE_XET=1` and t
 astigmaeye street.jpg result.png --sphere -0.5 --cylinder -1 --axis 20 --pupil 6 --lights 300 --flaws 3 --age 35
 ```
 
-- `--lights 300` treats the clipped parts of the photo as lights 300 times brighter than white. This is a guess about the scene, and everything clipped is included, even white paper. `--darker-photo dark.jpg 6` measures it instead, from a second photo taken from a tripod with 6 stops less exposure.
+- `--lights 300` treats the parts of the photo that are nearly pure white as lights 300 times brighter than that. This is a guess about the scene: white paper can be included, and lamps that look coloured to their core, like some tail lights, are left out. `--darker-photo dark.jpg 6` measures it instead, from a second photo taken from a tripod with 6 stops less exposure.
 - `--flaws 3` adds small flaws that a prescription does not list. They shape the rays around lights. Each number is a different made-up eye with a typical amount of them, so try several to find one like yours.
 - `--age 35` adds the glow from light scattered inside an eye of that age.
 

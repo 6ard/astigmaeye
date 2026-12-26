@@ -129,3 +129,11 @@ def test_cli_night_options(tmp_path, capsys):
     assert night[5, 5] > plain[5, 5]
     assert (night > 200).sum() > (plain > 200).sum()
     assert "0.16% of the photo" in capsys.readouterr().out
+
+
+def test_a_vivid_surface_is_not_a_light():
+    # Yellow paint next to a lamp clips red but is far from white. A lamp's core is white.
+    photo = np.array([[[1.0, 0.55, 0.05], [1.0, 0.95, 0.8]]])
+    out = brighten_lights(photo, 100)
+    np.testing.assert_array_equal(out[0, 0], photo[0, 0])
+    np.testing.assert_allclose(out[0, 1], 100 * photo[0, 1])
