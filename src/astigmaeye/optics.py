@@ -7,6 +7,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+# Dominant wavelengths of the sRGB primaries, in nm.
+WAVELENGTHS = (611, 549, 464)
+
 
 @dataclass(frozen=True)
 class Prescription:

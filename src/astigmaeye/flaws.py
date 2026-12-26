@@ -1,5 +1,6 @@
 """Small flaws of an eye that glasses do not correct (higher-order aberrations)."""
 
+import re
 from math import factorial
 
 import numpy as np
@@ -56,24 +57,26 @@ class Flaws:
     pupil is taken out. In the dark, the wider pupil can then leave a focus error.
     """
 
-    def __init__(self, coefficients):
+    def __init__(self, coefficients, radius=RADIUS):
         self.coefficients = coefficients
+        self.radius = radius
         self.rms = 1e-6 * np.sqrt(sum(c**2 for c in coefficients.values()))
-        r = np.linspace(-DAYLIGHT_RADIUS, DAYLIGHT_RADIUS, 101)
+        daylight = min(DAYLIGHT_RADIUS, radius)
+        r = np.linspace(-daylight, daylight, 101)
         x, y = np.meshgrid(r, r)
-        inside = np.hypot(x, y) <= DAYLIGHT_RADIUS
+        inside = np.hypot(x, y) <= daylight
         x, y = x[inside], y[inside]
         # Scaled to the pupil, so that the terms of the fit are of similar size.
-        terms = _quadratic(x / RADIUS, y / RADIUS)
+        terms = _quadratic(x / self.radius, y / self.radius)
         self._lens = np.linalg.lstsq(terms, self._raw(x, y), rcond=None)[0]
 
     def _raw(self, x, y):
-        rho, theta = np.hypot(x, y) / RADIUS, np.arctan2(y, x)
+        rho, theta = np.hypot(x, y) / self.radius, np.arctan2(y, x)
         total = sum(c * _zernike(n, m, rho, theta) for (n, m), c in self.coefficients.items())
         return 1e-6 * total
 
     def __call__(self, x, y):
-        return self._raw(x, y) - _quadratic(x / RADIUS, y / RADIUS) @ self._lens
+        return self._raw(x, y) - _quadratic(x / self.radius, y / self.radius) @ self._lens
 
 
 def typical_eye(number):
@@ -87,3 +90,53 @@ def typical_eye(number):
             value = rng.normal(0, size * np.sqrt(np.pi / 2))
         coefficients[n, m] = value * SCALE
     return Flaws(coefficients)
+
+
+def _osa_term(index):
+    """(n, m) of a term's number in the OSA order: 0 is piston, 4 is defocus."""
+    n = int(np.ceil((-3 + np.sqrt(9 + 8 * index)) / 2))
+    return n, 2 * index - n * (n + 2)
+
+
+def read_scan(path, pupil_mm):
+    """Read the Zernike terms of a wavefront scan (aberrometry) from a text file.
+
+    Each line is "n, m, microns" or "number, microns" with OSA/ANSI numbers. pupil_mm is the
+    pupil diameter that the terms were calculated for. Terms below the third order are left
+    out, because the prescription covers them.
+    """
+    if not pupil_mm or not 2 <= pupil_mm <= 10:
+        raise ValueError("a scan needs the pupil diameter it was made for, from 2 to 10 mm")
+    with open(path, encoding="utf-8-sig") as file:
+        lines = [line.strip() for line in file]
+    coefficients = {}
+    for number, line in enumerate(lines, 1):
+        if not line or line.startswith("#"):
+            continue
+        if ";" in line or "\t" in line:  # these files may use decimal commas
+            parts = re.split(r"[;\t]", line.replace(",", "."))
+        else:
+            parts = line.split(",")
+        try:
+            *term, value = (float(part) for part in parts)
+        except ValueError:
+            if not coefficients and number == 1:
+                continue  # a heading
+            raise ValueError(f"line {number} of the scan is not numbers: {line}") from None
+        if len(term) not in (1, 2) or any(t != int(t) for t in term) or not np.isfinite(value):
+            raise ValueError(f"line {number} of the scan is not a Zernike term: {line}")
+        if len(term) == 1:
+            if term[0] < 0:
+                raise ValueError(f"line {number} of the scan has a negative number: {line}")
+            term = _osa_term(int(term[0]))
+        n, m = (int(t) for t in term)
+        if not 0 <= n <= 12 or abs(m) > n or (n - m) % 2:
+            raise ValueError(f"line {number} of the scan is not a Zernike term: {line}")
+        # A scan is seen from the examiner's side, so left and right change places. That
+        # flips the terms that are odd from left to right.
+        flips = m > 0 and m % 2 == 1 or m < 0 and m % 2 == 0
+        if n > 2:
+            coefficients[n, m] = -value if flips else value
+    if not coefficients:
+        raise ValueError("the scan has no terms of the third order or higher")
+    return Flaws(coefficients, pupil_mm * 1e-3 / 2)

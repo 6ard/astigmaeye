@@ -124,7 +124,7 @@ def test_cli_night_options(tmp_path, capsys):
     Image.fromarray(pixels).save(source)
     options = ["--sphere", "-0.5", "--pupil", "6", "--fov", "3"]
     main([str(source), str(plain), *options])
-    main([str(source), str(night), *options, "--lights", "500", "--flaws", "1", "--age", "30"])
+    main([str(source), str(night), *options, "--lights", "500", "--rays", "1", "--age", "30"])
     plain, night = (np.asarray(Image.open(p))[..., 1].astype(int) for p in (plain, night))
     assert night[5, 5] > plain[5, 5]
     assert (night > 200).sum() > (plain > 200).sum()

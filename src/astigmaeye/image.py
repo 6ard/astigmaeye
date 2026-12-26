@@ -4,11 +4,9 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from scipy.signal import oaconvolve
 
-from .optics import accommodation, chromatic_shift, focus_error
+from .optics import WAVELENGTHS, accommodation, chromatic_shift, focus_error
 from .psf import blur_kernel
 
-# Dominant wavelengths of the sRGB primaries, in nm.
-WAVELENGTHS = (611, 549, 464)
 # Each colour is a band of light, sampled at these offsets with these weights.
 BAND = ((-24, 1 / 9), (-12, 2 / 9), (0, 3 / 9), (12, 2 / 9), (24, 1 / 9))
 
