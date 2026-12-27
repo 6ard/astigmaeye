@@ -52,6 +52,19 @@ class Scene:
 
 
 @dataclass
+class View:
+    """A photo as light, ready for any eye to look at."""
+
+    linear: np.ndarray
+    pixel: float  # radians
+    fov: float
+    distance: float | np.ndarray  # metres along the line of sight
+    focus: float
+    light_share: float | None
+    depth: np.ndarray | None  # metres straight ahead
+
+
+@dataclass
 class Result:
     image: Image.Image
     fov: float
@@ -68,7 +81,7 @@ def _check_range(value, low, high, name):
         raise ValueError(f"{name} must be between {low:g} and {high:g}")
 
 
-def _check(eye, scene):
+def _check_eye(eye):
     _check_range(eye.pupil, 1, 10, "the pupil")
     _check_range(eye.vertex, 0, 30, "the distance from glasses to eye")
     _check_range(eye.max_accommodation, 0, 20, "the maximum accommodation")
@@ -79,6 +92,10 @@ def _check(eye, scene):
         raise ValueError("choose one of typical rays, a scan and drawn rays")
     if eye.drawn_rays is not None and eye.drawn_rays_width is None:
         raise ValueError("drawn rays need the width of the drawing in degrees")
+    eye_flaws(eye)
+
+
+def _check_scene(scene):
     if scene.lights is not None and not scene.lights >= 1:
         raise ValueError("lights must be at least 1 time as bright as white")
     if scene.lights is not None and scene.darker_photo is not None:
@@ -138,15 +155,27 @@ def _linear(photo):
     return srgb_to_linear(np.asarray(photo.convert("RGB"), np.float32) / 255).astype(np.float32)
 
 
-def render(photo, eye, scene):
-    """Show how a photo looks to an eye without its glasses."""
+def _shrink(linear, size):
+    """Average a linear-light image down to a smaller size, which keeps its light."""
+    channels = [
+        Image.fromarray(channel).resize(size, Image.Resampling.BOX)
+        for channel in np.moveaxis(linear, 2, 0)
+    ]
+    return np.stack([np.asarray(channel) for channel in channels], axis=2)
+
+
+def prepare(photo, scene, max_width=None):
+    """Turn a photo into the light that reaches the eye.
+
+    With max_width, a wider photo is made smaller, for a quick preview. That is done last,
+    since small lights would fade below the level where they are recognised.
+    """
     fov = scene.fov or field_of_view(photo)
     if fov is None:
         raise ValueError("the photo does not record its field of view, so it must be given")
     if not 0 < fov < 180:
         raise ValueError("the field of view must be between 0 and 180 degrees")
-    _check(eye, scene)
-    eye_flaws(eye)  # find mistakes in these before the slow work
+    _check_scene(scene)
     photo = photo.convert("RGB")
     pixel = pixel_angle(photo.width, fov)
 
@@ -174,17 +203,38 @@ def render(photo, eye, scene):
         linear = brighten_lights(linear, scene.lights)
     linear = linear.astype(np.float32)
 
-    seen = see(linear, eye, pixel, distance, focus)
+    if max_width is not None and photo.width > max_width:
+        size = max_width, max(1, round(photo.height * max_width / photo.width))
+        linear = _shrink(linear, size)
+        pixel = pixel_angle(max_width, fov)
+        if straight is not None:
+            rows = (np.arange(size[1]) + 0.5) * photo.height / size[1]
+            columns = (np.arange(size[0]) + 0.5) * photo.width / size[0]
+            nearest = np.ix_(rows.astype(int), columns.astype(int))
+            distance, straight = distance[nearest], straight[nearest]
+    return View(linear, pixel, fov, distance, float(focus), share, straight)
+
+
+def show(view, eye):
+    """Show how a prepared photo looks to an eye without its glasses."""
+    _check_eye(eye)
+    seen = see(view.linear, eye, view.pixel, view.distance, view.focus)
     rx = Prescription(eye.sphere, eye.cylinder, eye.axis).at_cornea(eye.vertex / 1000)
-    effort = accommodation(rx, focus, eye.max_accommodation)
-    errors = np.linalg.eigvalsh(focus_error(rx, focus, effort)).round(2) + 0.0
+    effort = accommodation(rx, view.focus, eye.max_accommodation)
+    errors = np.linalg.eigvalsh(focus_error(rx, view.focus, effort)).round(2) + 0.0
     return Result(
         image=Image.fromarray(np.uint8(linear_to_srgb(seen) * 255 + 0.5)),
-        fov=fov,
+        fov=view.fov,
         accommodation=effort,
-        focus=float(focus),
+        focus=view.focus,
         errors=errors,
         blur=np.abs(errors) * eye.pupil * 1e-3 / np.radians(1 / 60),
-        light_share=share,
-        depth=straight,
+        light_share=view.light_share,
+        depth=view.depth,
     )
+
+
+def render(photo, eye, scene):
+    """Show how a photo looks to an eye without its glasses."""
+    _check_eye(eye)  # find mistakes in these before the slow work
+    return show(prepare(photo, scene), eye)
