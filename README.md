@@ -6,17 +6,32 @@ AstigmaEye takes a photo and a glasses prescription, and shows how the scene wou
 | --- | --- |
 | ![Test chart](examples/chart.png) | ![The chart with only the lines near 1 o'clock still sharp](examples/chart-astigmatism.png) |
 
+## Install
+
+You need Python 3.11 or newer and Git.
+
+```
+git clone https://github.com/6ard/astigmaeye.git
+cd astigmaeye
+pip install -e .
+```
+
+Try it on the test chart, which makes the picture above:
+
+```
+astigmaeye examples/chart.png result.png --sphere 0 --cylinder -1.5 --axis 20 --pupil 4 --fov 5
+```
+
 ## Use
 
 ```
-pip install -e .
 astigmaeye photo.jpg result.png --sphere -0.5 --cylinder -1.5 --axis 20 --pupil 4 --distance 5
 ```
 
 - `--sphere`, `--cylinder` and `--axis` are SPH, CYL and AXIS for one eye, as written on the prescription.
 - `--pupil` is the pupil diameter in mm. It changes the blur as much as the prescription does. Rough values are 2-3 in sunlight, 3-5 indoors and 5-8 at night.
 - `--distance` is the distance to the scene in metres. Leave it out for far away.
-- `--fov` is the photo's horizontal field of view in degrees. Most phone photos record it, but it is wrong if the photo was cropped.
+- `--fov` is the photo's horizontal field of view in degrees. Most phone photos record it, and then you can leave this out. If the photo does not record it, as with the pictures in `examples`, the program stops and asks for it. Give it for a cropped photo too, because the recorded value is then wrong.
 
 ### Blur that changes with distance
 
@@ -128,3 +143,7 @@ pip install -e '.[dev]'
 pytest
 ruff check .
 ```
+
+## Licence
+
+AstigmaEye is under the [MIT licence](LICENSE). Depth Anything 3, which `--depth estimate` downloads, is a separate work under the Apache 2.0 licence.

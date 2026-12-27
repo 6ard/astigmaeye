@@ -7,6 +7,8 @@ name = "astigmaeye"
 version = "0.1.0"
 description = "Simulate how an image looks to an eye with a given vision prescription"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=2.0", "scipy>=1.13", "pillow>=10.3"]
 
