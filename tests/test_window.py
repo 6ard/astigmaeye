@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,13 +12,14 @@ from PIL import Image, ImageDraw
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import PySide6
 from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from astigmaeye.cli import main as command
 from astigmaeye.gui import main as start
-from astigmaeye.gui import screen_problem
+from astigmaeye.gui import screen_problem, use_own_plugins
 from astigmaeye.ray_dialogs import ChooseRay, UploadRay
 from astigmaeye.widgets import Number, Picture, to_pixmap
 from astigmaeye.window import Window
@@ -284,3 +286,13 @@ def test_a_screen_that_qt_cannot_open_is_explained():
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux leaves parts of Qt to the system")
 def test_a_screen_that_works_gives_no_complaint():
     assert screen_problem() is None
+
+
+def test_qt_uses_the_plugins_it_came_with(monkeypatch):
+    # Conda has a Qt of its own, whose plugins crash the one that pip installs.
+    monkeypatch.setenv("QT_PLUGIN_PATH", "/elsewhere")
+    use_own_plugins()
+    first, second = os.environ["QT_PLUGIN_PATH"].split(os.pathsep)
+    assert (Path(first) / "platforms").is_dir()
+    assert Path(PySide6.__file__).parent in Path(first).parents
+    assert second == "/elsewhere"
