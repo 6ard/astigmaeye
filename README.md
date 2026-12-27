@@ -38,7 +38,7 @@ astigmaeye-gui
 
 The window remembers the prescription and rays on your computer for the next time, but nothing about the photo.
 
-If it does not open on Linux, install what Qt needs: `sudo apt install libxcb-cursor0 libegl1`.
+If it does not open on Linux, install what Qt needs: `sudo apt install libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxkbcommon-x11-0 libegl1`.
 
 ## Use from the command line
 

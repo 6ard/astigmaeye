@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 
 from astigmaeye.cli import main as command
 from astigmaeye.gui import main as start
+from astigmaeye.gui import screen_problem
 from astigmaeye.ray_dialogs import ChooseRay, UploadRay
 from astigmaeye.widgets import Number, Picture, to_pixmap
 from astigmaeye.window import Window
@@ -268,3 +270,17 @@ def test_missing_qt_is_explained(monkeypatch):
     monkeypatch.setitem(sys.modules, "PySide6.QtWidgets", None)
     with pytest.raises(SystemExit, match="astigmaeye\\[gui\\]"):
         start()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux leaves parts of Qt to the system")
+def test_a_screen_that_qt_cannot_open_is_explained():
+    environment = {**os.environ, "QT_QPA_PLATFORM": "xcb", "DISPLAY": ":987"}
+    command = [sys.executable, "-m", "astigmaeye.gui"]
+    ran = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)
+    assert ran.returncode == 1  # and not a crash
+    assert "sudo apt install libxcb-cursor0" in ran.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux leaves parts of Qt to the system")
+def test_a_screen_that_works_gives_no_complaint():
+    assert screen_problem() is None
