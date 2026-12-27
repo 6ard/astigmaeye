@@ -22,7 +22,25 @@ Try it on the test chart, which makes the picture above:
 astigmaeye examples/chart.png result.png --sphere 0 --cylinder -1.5 --axis 20 --pupil 4 --fov 5
 ```
 
-## Use
+## The window
+
+![The window, with a night street, a prescription and the rays of typical eye 3](examples/window.png)
+
+```
+pip install -e '.[gui]'
+astigmaeye-gui
+```
+
+- Drop a photo on the window or press **Open photo**, and fill in the prescription for one eye. The preview follows a few seconds behind.
+- **Choose ray** shows what typical eyes see around a lamp. **Upload ray** takes your own drawing or a wavefront scan. See [Rays](#rays).
+- **The rest** holds the distance, lights at night, field of view and other settings. Point at one to see what it does. For distances estimated by AI, also run `pip install -e '.[depth]'`.
+- **Save result** works out the whole photo at full size, which gives the same picture as the command below. The preview is a smaller version.
+
+The window remembers the prescription and rays on your computer for the next time, but nothing about the photo.
+
+If it does not open on Linux, install what Qt needs: `sudo apt install libxcb-cursor0 libegl1`.
+
+## Use from the command line
 
 ```
 astigmaeye photo.jpg result.png --sphere -0.5 --cylinder -1.5 --axis 20 --pupil 4 --distance 5
